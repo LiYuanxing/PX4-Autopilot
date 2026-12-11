@@ -256,7 +256,7 @@ private:
 	void update_wind_estimator_sideslip(); /**< update the wind estimator instance only fusing sideslip */
 	void update_ground_minus_wind_airspeed(); /**< update airspeed estimate based on groundspeed minus windspeed */
 	void select_airspeed_and_publish(); /**< select airspeed sensor (or groundspeed-windspeed) */
-	float get_synthetic_airspeed(float throttle);
+	float get_synthetic_airspeed();
 	void update_throttle_filter(hrt_abstime t_now);
 };
 
@@ -873,10 +873,6 @@ void AirspeedModule::select_airspeed_and_publish()
 	airspeed_validated.indicated_airspeed_m_s = NAN;
 	airspeed_validated.calibrated_airspeed_m_s = NAN;
 	airspeed_validated.true_airspeed_m_s = NAN;
-	airspeed_validated.airspeed_derivative_filtered = NAN;
-	airspeed_validated.pitch_filtered = NAN;
-
-	airspeed_validated.throttle_filtered = _throttle_filtered.getState();
 
 	airspeed_validated.airspeed_source = valid_airspeed_index;
 	_prev_airspeed_src = _valid_airspeed_src;
@@ -890,13 +886,12 @@ void AirspeedModule::select_airspeed_and_publish()
 		airspeed_validated.calibrated_airspeed_m_s = _ground_minus_wind_CAS;
 		airspeed_validated.true_airspeed_m_s = _ground_minus_wind_TAS;
 		airspeed_validated.calibrated_ground_minus_wind_m_s = _ground_minus_wind_CAS;
-		airspeed_validated.calibraded_airspeed_synth_m_s = get_synthetic_airspeed(airspeed_validated.throttle_filtered);
+		airspeed_validated.calibraded_airspeed_synth_m_s = get_synthetic_airspeed();
 
 		break;
 
 	case AirspeedSource::SYNTHETIC: {
-			airspeed_validated.throttle_filtered = _throttle_filtered.getState();
-			float synthetic_airspeed = get_synthetic_airspeed(airspeed_validated.throttle_filtered);
+			float synthetic_airspeed = get_synthetic_airspeed();
 			airspeed_validated.calibrated_airspeed_m_s = synthetic_airspeed;
 			airspeed_validated.indicated_airspeed_m_s = synthetic_airspeed;
 			airspeed_validated.calibraded_airspeed_synth_m_s = synthetic_airspeed;
@@ -910,7 +905,7 @@ void AirspeedModule::select_airspeed_and_publish()
 		airspeed_validated.calibrated_airspeed_m_s = _airspeed_validator[valid_airspeed_index - 1].get_CAS();
 		airspeed_validated.true_airspeed_m_s = _airspeed_validator[valid_airspeed_index - 1].get_TAS();
 		airspeed_validated.calibrated_ground_minus_wind_m_s = _ground_minus_wind_CAS;
-		airspeed_validated.calibraded_airspeed_synth_m_s = get_synthetic_airspeed(airspeed_validated.throttle_filtered);
+		airspeed_validated.calibraded_airspeed_synth_m_s = get_synthetic_airspeed();
 		break;
 	}
 
@@ -937,8 +932,9 @@ void AirspeedModule::select_airspeed_and_publish()
 
 }
 
-float AirspeedModule::get_synthetic_airspeed(float throttle)
+float AirspeedModule::get_synthetic_airspeed()
 {
+	const float throttle = _throttle_filtered.getState();
 	float synthetic_airspeed;
 
 	if (!_level_flight) {
