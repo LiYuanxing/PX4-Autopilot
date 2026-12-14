@@ -8,6 +8,7 @@ When this happens, PX4 discards the sensor data and falls back to the option con
 ::: info
 By default, the [Missing Data](#missing-data-check), [Data Stuck](#data-stuck-check), and [Innovation](#innovation-check) checks are enabled.
 You can configure which checks are active using the [ASPD_DO_CHECKS](#aspd_do_checks_table) parameter.
+Disabling a check clears its failure, for example to use the sensor again in flight.
 :::
 
 ## CAS Scale Estimation
@@ -28,7 +29,7 @@ The following overview summarizes each check, common failure causes, and relevan
 ### Missing Data Check
 
 ::: info
-This check is independent of the other validation checks.
+This check is independent of the other validation checks and always enabled.
 It must pass for any of the other checks to run.
 :::
 
@@ -99,6 +100,7 @@ tecs_status.throttle_integ / ASPD_FP_THR + tecs_status.pitch_integ / ASPD_FP_PTC
 A limit of `0` ignores that integrator, and both `0` (the default) disable the check, as the limits depend on the airframe.
 
 The check only runs after 60 seconds of level flight on the selected airspeed sensor with [FW_USE_AIRSPD](#fw_use_airspd_table) enabled.
+A failure persists until bit 4 of [ASPD_DO_CHECKS](#aspd_do_checks_table) is cleared, also with [ASPD_FS_T_START](#aspd_fs_t_start_table) > 0.
 
 To tune the limits, plot `tecs_status.pitch_integ` against `tecs_status.throttle_integ` from healthy flights (after 60 seconds of level flight) and draw a line with all samples on the side of the origin.
 `ASPD_FP_THR` is where it crosses the throttle axis (positive), and `ASPD_FP_PTCH` where it crosses the pitch axis (negative).

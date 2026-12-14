@@ -76,6 +76,14 @@ struct airspeed_validator_update_data {
 class AirspeedValidator
 {
 public:
+	enum CheckTypeBits : uint8_t {
+		CHECK_TYPE_DATA_MISSING_BIT = (1 << 0), ///< always enabled
+		CHECK_TYPE_DATA_STUCK_BIT = (1 << 1),
+		CHECK_TYPE_INNOVATION_BIT = (1 << 2),
+		CHECK_TYPE_LOAD_FACTOR_BIT = (1 << 3),
+		CHECK_TYPE_FIRST_PRINCIPLE_BIT = (1 << 4)
+	};
+
 	AirspeedValidator();
 	~AirspeedValidator() = default;
 
@@ -86,7 +94,7 @@ public:
 	float get_IAS() { return _IAS; }
 	float get_CAS() { return _CAS; }
 	float get_TAS() { return _TAS; }
-	bool get_airspeed_valid() { return _airspeed_valid; }
+	bool get_airspeed_valid() { return _failed_checks == 0; }
 	float get_CAS_scale_validated() {return _CAS_scale_validated;}
 
 	airspeed_wind_s get_wind_estimator_states(uint64_t timestamp);
@@ -103,7 +111,11 @@ public:
 	// setters for failure detection tuning parameters
 	void set_tas_innov_threshold(float tas_innov_threshold) { _tas_innov_threshold = tas_innov_threshold; }
 	void set_tas_innov_integ_threshold(float tas_innov_integ_threshold) { _tas_innov_integ_threshold = tas_innov_integ_threshold; }
-	void set_checks_fail_delay(float checks_fail_delay) { _checks_fail_delay = checks_fail_delay; }
+	void set_checks_fail_delay(float checks_fail_delay)
+	{
+		_checks_fail_delay = checks_fail_delay;
+		_fp_failing.set_hysteresis_time_from(false, checks_fail_delay * 1_s);
+	}
 	void set_checks_clear_delay(float checks_clear_delay) { _checks_clear_delay = checks_clear_delay; }
 
 	void set_airspeed_stall(float airspeed_stall) { _airspeed_stall = airspeed_stall; }
@@ -113,21 +125,19 @@ public:
 	void set_scale_init(float scale) { _wind_estimator.set_scale_init(scale); }
 	void reset_scale_estimator() { _wind_estimator.reset_scale_to_init(); }
 
-	void set_enable_data_stuck_check(bool enable) { _data_stuck_check_enabled = enable; }
-	void set_enable_innovation_check(bool enable) { _innovation_check_enabled = enable; }
-	void set_enable_load_factor_check(bool enable) { _load_factor_check_enabled = enable; }
-	void set_enable_first_principle_check(bool enable) { _first_principle_check_enabled = enable; }
+	void set_enabled_checks(uint8_t enabled_checks)
+	{
+		_enabled_checks = enabled_checks;
+		_failed_checks &= enabled_checks | CHECK_TYPE_DATA_MISSING_BIT;
+	}
 	void set_fp_intercepts(float throttle_integ, float pitch_integ);
 
 private:
 
 	WindEstimator _wind_estimator{}; ///< wind estimator instance running in this particular airspeedValidator
 
-	// Check enabling
-	bool _data_stuck_check_enabled{false};
-	bool _innovation_check_enabled{false};
-	bool _load_factor_check_enabled{false};
-	bool _first_principle_check_enabled{false};
+	uint8_t _enabled_checks{0}; ///< CheckTypeBits
+	uint8_t _failed_checks{0}; ///< CheckTypeBits, the airspeed is valid if none are set
 
 	// airspeed scale validity check
 	static constexpr int SCALE_CHECK_SAMPLES = 12; ///< take samples from 12 segments (every 360/12=30°)
@@ -161,13 +171,12 @@ private:
 	static constexpr float kLoadFactorRatioRawMax = 4.f; ///< upper limit of the unfiltered load factor ratio
 
 	// first principle check
-	bool _first_principle_check_failed{false}; ///< first principle check has detected failure
 	matrix::Vector2f _fp_inverse_intercepts{}; ///< (throttle, pitch) integrator weights, failing if their weighted sum > 1
 	systemlib::Hysteresis _fp_integrators_settled{false};
+	systemlib::Hysteresis _fp_failing{false}; ///< integrators beyond the boundary for the check fail delay
 	static constexpr hrt_abstime kFpSettleTime{60_s}; ///< level flight time before the integrators are checked
 
 	// states of airspeed valid declaration
-	bool _airspeed_valid{true}; ///< airspeed valid (pitot or groundspeed-windspeed)
 	float _checks_fail_delay{2.f}; ///< delay for airspeed invalid declaration after single check failure (Sec)
 	float _checks_clear_delay{-1.f}; ///< delay for airspeed valid declaration after all checks passed again (Sec)
 	uint64_t	_time_checks_passed{0};	///< time the checks have last passed (uSec)

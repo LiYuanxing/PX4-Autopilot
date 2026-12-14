@@ -47,7 +47,7 @@ public:
 	{
 		_validator.set_airspeed_stall(kStallAirspeed);
 		_validator.set_checks_fail_delay(kChecksFailDelay);
-		_validator.set_enable_load_factor_check(true);
+		_validator.set_enabled_checks(AirspeedValidator::CHECK_TYPE_LOAD_FACTOR_BIT);
 
 		// run on ground first such that the checks have passed once before the flight starts
 		for (int i = 0; i < 10; i++) {
@@ -170,7 +170,7 @@ public:
 	void SetUp() override
 	{
 		_validator.set_checks_fail_delay(kChecksFailDelay);
-		_validator.set_enable_first_principle_check(true);
+		_validator.set_enabled_checks(AirspeedValidator::CHECK_TYPE_FIRST_PRINCIPLE_BIT);
 		_validator.set_fp_intercepts(0.1f, -0.1f);
 	}
 
@@ -275,4 +275,73 @@ TEST_F(AirspeedValidatorFirstPrincipleTest, exceedanceShorterThanFailDelayPasses
 	fly(kChecksFailDelay / 2.f, 0.06f, -0.06f);
 	fly(30.f, 0.f, 0.f);
 	EXPECT_TRUE(_validator.get_airspeed_valid());
+}
+
+TEST_F(AirspeedValidatorFirstPrincipleTest, failureLatchedUntilDisabled)
+{
+	_validator.set_checks_clear_delay(1.f);
+	fly(65.f, 0.06f, -0.06f);
+	fly(30.f, 0.f, 0.f, false);
+	EXPECT_FALSE(_validator.get_airspeed_valid());
+
+	_validator.set_enabled_checks(0);
+	EXPECT_TRUE(_validator.get_airspeed_valid());
+
+	// re-enabled, the check runs again
+	_validator.set_enabled_checks(AirspeedValidator::CHECK_TYPE_FIRST_PRINCIPLE_BIT);
+	fly(30.f, 0.06f, -0.06f);
+	EXPECT_TRUE(_validator.get_airspeed_valid());
+	fly(35.f, 0.06f, -0.06f);
+	EXPECT_FALSE(_validator.get_airspeed_valid());
+}
+
+TEST_F(AirspeedValidatorLoadFactorTest, disablingChecksRevalidates)
+{
+	// GIVEN: the load factor check invalidated the airspeed
+	for (int i = 0; i < 30; i++) {
+		update(0.f, 1.f, true);
+	}
+
+	ASSERT_FALSE(_validator.get_airspeed_valid());
+
+	// WHEN: another check is disabled
+	_validator.set_enabled_checks(AirspeedValidator::CHECK_TYPE_LOAD_FACTOR_BIT);
+
+	// THEN: the airspeed stays invalid
+	EXPECT_FALSE(_validator.get_airspeed_valid());
+
+	// WHEN: the load factor check is disabled
+	_validator.set_enabled_checks(0);
+
+	// THEN: the airspeed is valid again
+	EXPECT_TRUE(_validator.get_airspeed_valid());
+
+	// WHEN: data is missing
+	_validator.reset_airspeed_to_invalid(_timestamp);
+	_validator.set_enabled_checks(0);
+
+	// THEN: the airspeed stays invalid even with all checks disabled and new data, until the clear delay has passed
+	update(0.f, 1.f, true);
+	EXPECT_FALSE(_validator.get_airspeed_valid());
+
+	_validator.set_checks_clear_delay(1.f);
+
+	for (int i = 0; i < 15; i++) {
+		update(0.f, 1.f, true);
+	}
+
+	EXPECT_TRUE(_validator.get_airspeed_valid());
+
+	// WHEN: the load factor check is enabled again
+	_validator.set_enabled_checks(AirspeedValidator::CHECK_TYPE_LOAD_FACTOR_BIT);
+
+	// THEN: it fails again after the fail delay
+	update(0.f, 1.f, true);
+	EXPECT_TRUE(_validator.get_airspeed_valid());
+
+	for (int i = 0; i < 30; i++) {
+		update(0.f, 1.f, true);
+	}
+
+	EXPECT_FALSE(_validator.get_airspeed_valid());
 }
